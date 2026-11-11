@@ -74,7 +74,7 @@
         "navidromesharelinks": {
           "type": "boolean",
           "title": "Enable Navidrome share links",
-          "description": "When enabled, every clickable part of the Discord activity (track title, artist, album art, and the Navidrome badge) opens a public Navidrome share for the current track. This creates a share per track.",
+          "description": "When enabled, every clickable part of the Discord activity (track title, artist, album art, and the Navidrome badge) opens a public Navidrome share for the track's album. This creates one share per album.",
           "default": false
         },
         "clearonpause": {

@@ -156,18 +156,41 @@ var _ = Describe("discordPlugin", func() {
 			pdk.PDKMock.On("GetConfig", clearOnPauseKey).Return("", false)
 		}
 
-		setupImageMocks := func() {
+		// albumShareURL is the share link the mocked Subsonic API returns for the
+		// album ("al-1") that track "track1" belongs to.
+		const albumShareURL = "https://example.com/share/album1"
+
+		setupImageMocks := func(albumLookupFails ...bool) {
 			host.CacheMock.On("GetString", discordImageKey).Return("", false, nil)
 			host.CacheMock.On("SetString", discordImageKey, mock.Anything, mock.Anything).Return(nil)
+
+			// Track-to-album lookup
+			host.CacheMock.On("GetString", mock.MatchedBy(func(key string) bool {
+				return strings.HasPrefix(key, "navidrome.album.")
+			})).Return("", false, nil)
+			host.CacheMock.On("SetString", mock.MatchedBy(func(key string) bool {
+				return strings.HasPrefix(key, "navidrome.album.")
+			}), "al-1", navidromeAlbumCacheTTL).Return(nil)
+			albumJSON := `{"subsonic-response":{"status":"ok","song":{"id":"track1","albumId":"al-1"}}}`
+			if len(albumLookupFails) > 0 && albumLookupFails[0] {
+				albumJSON = `{"subsonic-response":{"status":"failed","error":{"code":70,"message":"The requested data was not found."}}}`
+			}
+			host.SubsonicAPIMock.On("Call", mock.MatchedBy(func(uri string) bool {
+				return strings.HasPrefix(uri, "getSong?")
+			})).Return(albumJSON, nil)
+
+			// Share creation. Only the album ("al-1") is ever shared, so the
+			// mock matcher insists on it — a share request for anything else
+			// would fail the test with an unexpected call.
 			host.CacheMock.On("GetString", mock.MatchedBy(func(key string) bool {
 				return strings.HasPrefix(key, "navidrome.share.")
 			})).Return("", false, nil)
 			host.CacheMock.On("SetString", mock.MatchedBy(func(key string) bool {
 				return strings.HasPrefix(key, "navidrome.share.")
-			}), "https://example.com/share/share1", navidromeShareCacheTTL).Return(nil)
+			}), mock.Anything, navidromeShareCacheTTL).Return(nil)
 			host.SubsonicAPIMock.On("Call", mock.MatchedBy(func(uri string) bool {
-				return strings.HasPrefix(uri, "createShare?")
-			})).Return(`{"subsonic-response":{"status":"ok","shares":{"share":[{"id":"share1","url":"https://example.com/share/share1"}]}}}`, nil)
+				return strings.HasPrefix(uri, "createShare?") && strings.Contains(uri, "id=al-1")
+			})).Return(fmt.Sprintf(`{"subsonic-response":{"status":"ok","shares":{"share":[{"id":"share-al","url":"%s"}]}}}`, albumShareURL), nil)
 			host.ArtworkMock.On("GetTrackUrl", "track1", int32(300)).Return("https://example.com/art.jpg", nil)
 			host.HTTPMock.On("Send", externalAssetsReq).Return(&host.HTTPResponse{StatusCode: 200, Body: []byte(`[{"external_asset_path":"external/art"}]`)}, nil)
 		}
@@ -215,7 +238,7 @@ var _ = Describe("discordPlugin", func() {
 				Expect(sentPayload).To(ContainSubstring(`"end":`))
 			})
 
-			It("links every clickable part of the activity to the Navidrome share link", func() {
+			It("links every clickable part of the activity to the album share link", func() {
 				setupConfigMocks()
 				setupConnectMocks()
 				setupImageMocks()
@@ -228,16 +251,36 @@ var _ = Describe("discordPlugin", func() {
 				err := plugin.PlaybackReport(baseRequest("playing"))
 				Expect(err).ToNot(HaveOccurred())
 
-				shareURL := `"https://example.com/share/share1"`
-				Expect(sentPayload).To(ContainSubstring(`"details_url":` + shareURL))
-				Expect(sentPayload).To(ContainSubstring(`"state_url":` + shareURL))
-				Expect(sentPayload).To(ContainSubstring(`"large_url":` + shareURL))
-				Expect(sentPayload).To(ContainSubstring(`"small_url":` + shareURL))
-				// Exactly four URL fields, all pointing at the share
-				Expect(strings.Count(sentPayload, shareURL)).To(Equal(4))
+				albumShare := `"https://example.com/share/album1"`
+				Expect(sentPayload).To(ContainSubstring(`"details_url":` + albumShare))
+				Expect(sentPayload).To(ContainSubstring(`"state_url":` + albumShare))
+				Expect(sentPayload).To(ContainSubstring(`"large_url":` + albumShare))
+				Expect(sentPayload).To(ContainSubstring(`"small_url":` + albumShare))
+				// Exactly four URL fields, all pointing at the album share
+				Expect(strings.Count(sentPayload, albumShare)).To(Equal(4))
 			})
 
-			It("links every clickable part to the Navidrome website when share links are disabled", func() {
+			It("links all parts to the Navidrome website when the album cannot be resolved", func() {
+				setupConfigMocks()
+				setupConnectMocks()
+				setupImageMocks(true)
+
+				var sentPayload string
+				host.WebSocketMock.On("SendText", "testuser", mock.Anything).Run(func(args mock.Arguments) {
+					sentPayload = args.Get(1).(string)
+				}).Return(nil)
+
+				err := plugin.PlaybackReport(baseRequest("playing"))
+				Expect(err).ToNot(HaveOccurred())
+
+				websiteURL := fmt.Sprintf(`"%s"`, navidromeWebsiteURL)
+				Expect(sentPayload).To(ContainSubstring(`"details_url":` + websiteURL))
+				Expect(sentPayload).To(ContainSubstring(`"state_url":` + websiteURL))
+				Expect(sentPayload).To(ContainSubstring(`"large_url":` + websiteURL))
+				Expect(sentPayload).To(ContainSubstring(`"small_url":` + websiteURL))
+			})
+
+			It("links all parts to the Navidrome website when share links are disabled", func() {
 				setupConfigMocks("")
 				setupConnectMocks()
 				setupImageMocks()
@@ -298,7 +341,8 @@ var _ = Describe("discordPlugin", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				Expect(sentPayload).To(ContainSubstring(`"small_text":"Paused"`))
-				Expect(sentPayload).To(ContainSubstring(`"small_url":"https://example.com/share/share1"`))
+				Expect(sentPayload).To(ContainSubstring(`"small_url":"https://example.com/share/album1"`))
+				Expect(sentPayload).To(ContainSubstring(`"large_url":"https://example.com/share/album1"`))
 				Expect(sentPayload).ToNot(ContainSubstring(`"end":`))
 				// Paused start = Timestamp * 1000 = 1714600000000
 				Expect(sentPayload).To(ContainSubstring(`"start":1714600000000`))

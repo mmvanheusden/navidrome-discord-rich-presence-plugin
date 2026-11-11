@@ -18,7 +18,7 @@ Based on the [Navicord](https://github.com/logixism/navicord) project.
 - Shows currently playing track with title, artist, and album art
 - Pause state with pause icon overlay and "paused for" elapsed timer
 - Playback rate-aware timestamps (correct elapsed/remaining for audiobooks at 2x, etc.)
-- Every clickable part of the activity — track title, artist, album art, and the Navidrome badge — links to a Navidrome share for the current track (falls back to the Navidrome website when share links are disabled)
+- Every clickable part of the activity — track title, artist, album art, and the Navidrome badge — links to a Navidrome share for the track's album (falls back to the Navidrome website when share links are disabled)
 - Customizable activity name: "Navidrome" is default, but can be configured to display track title, artist, album, or a custom template
 - Displays playback progress with start/end timestamps
 - Automatic presence clearing when playback stops
@@ -51,7 +51,7 @@ We don't provide instructions for obtaining the token as it may violate Discord'
     - **Activity Name Display**: Choose what to show as the activity name (Default, Track, Album, Artist, or a Custom template)
       - "Default" is recommended to help spread awareness of your favorite music server 😉, but feel free to choose the option that best suits your preferences
    - **Upload to uguu.se**: Enable this if your Navidrome isn't publicly accessible (see Album Art section below)
-   - **Enable Navidrome share links**: Enable this to make every clickable part of the activity open a public share for the current track
+   - **Enable Navidrome share links**: Enable this to make every clickable part of the activity open a public share for the current track's album
    - **Clear activity on pause**: Enable this to clear your activity when you pause
    - **Users**: Add your Navidrome username and Discord token from Step 3
 
@@ -139,9 +139,9 @@ Access the plugin configuration in Navidrome: **Settings > Plugins > Discord Ric
 
 #### Enable Navidrome Share Links
 - **Default**: Disabled
-- **What it does**: When enabled, every clickable part of the Discord activity — the track title, artist name, album art, and the "Served by Navidrome" badge — opens a public Navidrome share for the currently playing track
-- **How it works**: Creates a share through Navidrome's Subsonic API and caches the returned URL per user and track for 30 days. The user must have permission to create shares, and sharing must be enabled in Navidrome. If share links are disabled (or a share cannot be created), all parts link to the Navidrome website instead.
-- **Note**: This creates a share entry for each track that gets played
+- **What it does**: When enabled, every clickable part of the Discord activity — the track title, artist name, album art, and the "Served by Navidrome" badge — opens a public Navidrome share for the currently playing track's album
+- **How it works**: The plugin resolves the track's album through Navidrome's Subsonic API (`getSong`), then creates an album share via `createShare` and caches the returned URL per user and album for 30 days. The user must have permission to create shares, and sharing must be enabled in Navidrome. If share links are disabled (or the album or its share cannot be resolved), all parts link to the Navidrome website instead.
+- **Note**: This creates a share entry for each album that gets played
 
 #### Clear activity on pause
 - **Default**: Disabled
@@ -170,10 +170,10 @@ The plugin implements three Navidrome capabilities:
 |-----------------|------------------------------------------------------------------------------------------------------|
 | **HTTP**        | Discord API calls (gateway discovery, external assets registration) and uguu.se artwork uploads       |
 | **WebSocket**   | Persistent connection to Discord gateway                                                             |
-| **Cache**       | Sequence numbers, processed image URLs, Navidrome share URLs                                          |
+| **Cache**       | Sequence numbers, processed image URLs, Navidrome share URLs, track-to-album mappings                    |
 | **Scheduler**   | Recurring heartbeats                                                                                 |
 | **Artwork**     | Track artwork public URL resolution                                                                  |
-| **SubsonicAPI** | Fetches track artwork data for image hosting upload and creates Navidrome share links                                |
+| **SubsonicAPI** | Fetches track artwork data for image hosting upload, resolves track albums, and creates album share links                             |
 
 ### Flow
 
@@ -206,11 +206,12 @@ The resolved URL is then registered with Discord's external assets API to get an
 
 ### Share Links
 
-Every clickable part of the Discord activity — the track title, artist name, album art, and the "Served by Navidrome" badge — links to a public Navidrome share for the current track:
+Every clickable part of the Discord activity — the track title, artist name, album art, and the "Served by Navidrome" badge — links to a public Navidrome share for the track's album.
 
-- Shares are created through Navidrome's Subsonic API (`createShare`) and cached per user and track for 30 days, so repeated plays of the same track don't create duplicate shares
+- Shares are created through Navidrome's Subsonic API (`createShare`) and cached per user and album for 30 days, so repeated plays don't create duplicate shares
+- The track's album is resolved once per track via the Subsonic API (`getSong`) and cached for 30 days
 - The Navidrome user must have permission to create shares, and sharing must be enabled in Navidrome
-- When share links are disabled in the plugin settings (or a share cannot be created), all parts link to the Navidrome website instead
+- When share links are disabled in the plugin settings (or the album or its share cannot be resolved), all parts link to the Navidrome website instead
 
 ### Files
 

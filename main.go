@@ -223,18 +223,19 @@ func (p *discordPlugin) handlePlayingOrPaused(input scrobbler.PlaybackReportRequ
 		End:   input.Timestamp*1000 - wallElapsedMs + wallDurationMs,
 	}
 
-	// Every clickable part of the activity (track title, artist, album art and
-	// the Navidrome badge) links to the track's Navidrome share, falling back
-	// to the Navidrome website when share links are disabled or unavailable.
-	shareURL := resolveNavidromeShareURL(input.Username, input.Track.ID)
+	// Every clickable part of the activity (track title, artist, album art
+	// and the Navidrome badge) links to a share for the track's album. Parts
+	// fall back to the Navidrome website when share links are disabled or the
+	// album share cannot be created.
+	albumShareURL := resolveNavidromeShareURL(input.Username, input.Track.ID)
 
 	assets := activityAssets{
 		LargeImage: getImageURL(input.Username, input.Track),
 		LargeText:  input.Track.Album,
-		LargeURL:   shareURL,
+		LargeURL:   albumShareURL,
 		SmallImage: navidromeSmallLogoURL,
 		SmallText:  "Served by Navidrome",
-		SmallURL:   shareURL,
+		SmallURL:   albumShareURL,
 	}
 
 	if paused {
@@ -248,9 +249,9 @@ func (p *discordPlugin) handlePlayingOrPaused(input scrobbler.PlaybackReportRequ
 		Name:              activityName,
 		Type:              2,
 		Details:           input.Track.Title,
-		DetailsURL:        shareURL,
+		DetailsURL:        albumShareURL,
 		State:             input.Track.Artist,
-		StateURL:          shareURL,
+		StateURL:          albumShareURL,
 		StatusDisplayType: statusDisplayType,
 		Timestamps:        ts,
 		Assets:            assets,
@@ -329,21 +330,38 @@ func resolveActivityName(track scrobbler.TrackInfo) (string, int) {
 // ============================================================================
 
 // navidromeShareCacheTTL keeps a generated share link around for a month so
-// repeated playback reports for the same track don't create duplicate shares.
+// repeated playback reports for the same track or album don't create
+// duplicate shares.
 const navidromeShareCacheTTL int64 = 30 * 24 * 60 * 60
 
-// resolveNavidromeShareURL returns the URL that every clickable part of the
-// Discord activity links to. When share links are disabled, or a share cannot
-// be created, it falls back to the Navidrome website.
-func resolveNavidromeShareURL(username, trackID string) string {
+// navidromeAlbumCacheTTL caches the track-to-album mapping for a month. The
+// mapping is stable, so the TTL only avoids an occasional extra lookup.
+const navidromeAlbumCacheTTL int64 = 30 * 24 * 60 * 60
+
+// navidromeShareLinksEnabled reports whether the share links setting is on.
+func navidromeShareLinksEnabled() bool {
 	shareLinksOption, _ := pdk.GetConfig(navidromeShareLinksKey)
-	if shareLinksOption != "true" {
+	return shareLinksOption == "true"
+}
+
+// resolveNavidromeShareURL returns the URL that every clickable part of the
+// activity links to: a share for the track's album. When share links are
+// disabled, or the album or its share cannot be resolved, it falls back to the
+// Navidrome website.
+func resolveNavidromeShareURL(username, trackID string) string {
+	if !navidromeShareLinksEnabled() {
 		return navidromeWebsiteURL
 	}
 
-	shareURL, err := getNavidromeShareURL(username, trackID)
+	albumID, err := getNavidromeAlbumID(username, trackID)
 	if err != nil {
-		pdk.Log(pdk.LogWarn, fmt.Sprintf("Failed to generate Navidrome share link for track %s: %v", trackID, err))
+		pdk.Log(pdk.LogWarn, fmt.Sprintf("Failed to resolve album for track %s: %v", trackID, err))
+		return navidromeWebsiteURL
+	}
+
+	shareURL, err := getNavidromeShareURL(username, albumID)
+	if err != nil {
+		pdk.Log(pdk.LogWarn, fmt.Sprintf("Failed to generate Navidrome share link for album %s: %v", albumID, err))
 		return navidromeWebsiteURL
 	}
 	return shareURL
@@ -369,19 +387,72 @@ type subsonicError struct {
 	Message string `json:"message"`
 }
 
-// getNavidromeShareURL returns a cached share link for the track, creating one
-// through the Subsonic API on a cache miss.
-func getNavidromeShareURL(username, trackID string) (string, error) {
+// subsonicSongResponse mirrors the subset of the Subsonic getSong response
+// needed to resolve a track's album ID.
+type subsonicSongResponse struct {
+	SubsonicResponse struct {
+		Status string         `json:"status"`
+		Error  *subsonicError `json:"error,omitempty"`
+		Song   *struct {
+			AlbumID string `json:"albumId,omitempty"`
+		} `json:"song,omitempty"`
+	} `json:"subsonic-response"`
+}
+
+// getNavidromeAlbumID returns the Navidrome album ID of a track, resolved
+// through the Subsonic API and cached (the mapping never changes).
+func getNavidromeAlbumID(username, trackID string) (string, error) {
 	if username == "" || trackID == "" {
-		return "", fmt.Errorf("username and track ID are required to create a Navidrome share link")
+		return "", fmt.Errorf("username and track ID are required to look up a track's album")
 	}
 
-	cacheKey := "navidrome.share." + hashKey(username+"\x00"+trackID)
+	cacheKey := "navidrome.album." + hashKey(username+"\x00"+trackID)
 	if cached, exists, err := host.CacheGetString(cacheKey); err == nil && exists && cached != "" {
 		return cached, nil
 	}
 
-	shareURL, err := generateNavidromeShareLink(username, trackID)
+	params := url.Values{}
+	params.Set("u", username)
+	params.Set("id", trackID)
+
+	responseJSON, err := host.SubsonicAPICall("getSong?" + params.Encode())
+	if err != nil {
+		return "", fmt.Errorf("failed to look up track: %w", err)
+	}
+
+	var response subsonicSongResponse
+	if err := json.Unmarshal([]byte(responseJSON), &response); err != nil {
+		return "", fmt.Errorf("failed to parse track lookup response: %w", err)
+	}
+
+	sub := response.SubsonicResponse
+	if sub.Status != "ok" {
+		if sub.Error != nil {
+			return "", fmt.Errorf("failed to look up track: %s (code %d)", sub.Error.Message, sub.Error.Code)
+		}
+		return "", fmt.Errorf("failed to look up track: unexpected status %q", sub.Status)
+	}
+	if sub.Song == nil || sub.Song.AlbumID == "" {
+		return "", fmt.Errorf("track %s has no album ID", trackID)
+	}
+
+	_ = host.CacheSetString(cacheKey, sub.Song.AlbumID, navidromeAlbumCacheTTL)
+	return sub.Song.AlbumID, nil
+}
+
+// getNavidromeShareURL returns a cached share link for the given album,
+// creating one through the Subsonic API on a cache miss.
+func getNavidromeShareURL(username, albumID string) (string, error) {
+	if username == "" || albumID == "" {
+		return "", fmt.Errorf("username and album ID are required to create a Navidrome share link")
+	}
+
+	cacheKey := "navidrome.share." + hashKey(username+"\x00"+albumID)
+	if cached, exists, err := host.CacheGetString(cacheKey); err == nil && exists && cached != "" {
+		return cached, nil
+	}
+
+	shareURL, err := generateNavidromeShareLink(username, albumID)
 	if err != nil {
 		return "", err
 	}
@@ -390,20 +461,20 @@ func getNavidromeShareURL(username, trackID string) (string, error) {
 	return shareURL, nil
 }
 
-// generateNavidromeShareLink creates a public share for the given track and
+// generateNavidromeShareLink creates a public share for the given album and
 // returns the URL Navidrome generated for it. The share is created on behalf of
 // username, which must be configured for this plugin and allowed to create shares.
-func generateNavidromeShareLink(username, trackID string) (string, error) {
+func generateNavidromeShareLink(username, albumID string) (string, error) {
 	if username == "" {
 		return "", fmt.Errorf("username is required to create a Navidrome share link")
 	}
-	if trackID == "" {
-		return "", fmt.Errorf("track ID is required to create a Navidrome share link")
+	if albumID == "" {
+		return "", fmt.Errorf("album ID is required to create a Navidrome share link")
 	}
 
 	params := url.Values{}
 	params.Set("u", username)
-	params.Set("id", trackID)
+	params.Set("id", albumID)
 
 	responseJSON, err := host.SubsonicAPICall("createShare?" + params.Encode())
 	if err != nil {
