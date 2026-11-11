@@ -29,9 +29,7 @@ const (
 	usersKey                = "users"
 	activityNameKey         = "activityname"
 	activityNameTemplateKey = "activitynametemplate"
-	spotifyLinksKey         = "spotifylinks"
 	navidromeShareLinksKey  = "navidromesharelinks"
-	caaEnabledKey           = "caaenabled"
 	uguuEnabledKey          = "uguuenabled"
 	clearOnPauseKey         = "clearonpause"
 )
@@ -64,6 +62,10 @@ const (
 	activityNameCustom  = "Custom"
 )
 
+// defaultActivityName is the static activity name used by the "Default"
+// option (and as fallback for empty custom templates).
+const defaultActivityName = "Navidrome"
+
 // userConfig represents a user-token mapping from the config
 type userConfig struct {
 	Username       string `json:"username"`
@@ -82,6 +84,18 @@ func init() {
 	scrobbler.Register(&discordPlugin{})
 	scheduler.Register(&discordPlugin{})
 	websocket.Register(rpc)
+}
+
+// hashKey returns a hex-encoded FNV-1a hash of s, for use as a cache key suffix.
+func hashKey(s string) string {
+	const offset64 uint64 = 14695981039346656037
+	const prime64 uint64 = 1099511628211
+	h := offset64
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= prime64
+	}
+	return fmt.Sprintf("%016x", h)
 }
 
 // getConfig loads the plugin configuration.
@@ -195,8 +209,6 @@ func (p *discordPlugin) handlePlayingOrPaused(input scrobbler.PlaybackReportRequ
 
 	activityName, statusDisplayType := resolveActivityName(input.Track)
 
-	spotifyURL, artistSearchURL := resolveSpotifyLinks(input.Track)
-
 	rate := input.PlaybackRate
 	if rate <= 0 {
 		rate = 1.0
@@ -210,12 +222,16 @@ func (p *discordPlugin) handlePlayingOrPaused(input scrobbler.PlaybackReportRequ
 		Start: input.Timestamp*1000 - wallElapsedMs,
 		End:   input.Timestamp*1000 - wallElapsedMs + wallDurationMs,
 	}
+
+	// Every clickable part of the activity (track title, artist, album art and
+	// the Navidrome badge) links to the track's Navidrome share, falling back
+	// to the Navidrome website when share links are disabled or unavailable.
 	shareURL := resolveNavidromeShareURL(input.Username, input.Track.ID)
 
 	assets := activityAssets{
 		LargeImage: getImageURL(input.Username, input.Track),
 		LargeText:  input.Track.Album,
-		LargeURL:   spotifyURL,
+		LargeURL:   shareURL,
 		SmallImage: navidromeSmallLogoURL,
 		SmallText:  "Served by Navidrome",
 		SmallURL:   shareURL,
@@ -225,7 +241,6 @@ func (p *discordPlugin) handlePlayingOrPaused(input scrobbler.PlaybackReportRequ
 		ts = activityTimestamps{Start: input.Timestamp * 1000}
 		assets.SmallImage = pauseIconURL
 		assets.SmallText = "Paused"
-		assets.SmallURL = ""
 	}
 
 	return rpc.sendActivity(clientID, input.Username, userConfig.Token, activity{
@@ -233,9 +248,9 @@ func (p *discordPlugin) handlePlayingOrPaused(input scrobbler.PlaybackReportRequ
 		Name:              activityName,
 		Type:              2,
 		Details:           input.Track.Title,
-		DetailsURL:        spotifyURL,
+		DetailsURL:        shareURL,
 		State:             input.Track.Artist,
-		StateURL:          artistSearchURL,
+		StateURL:          shareURL,
 		StatusDisplayType: statusDisplayType,
 		Timestamps:        ts,
 		Assets:            assets,
@@ -306,15 +321,7 @@ func resolveActivityName(track scrobbler.TrackInfo) (string, int) {
 			return r.Replace(template), statusDisplayName
 		}
 	}
-	return "Navidrome", statusDisplayDetails
-}
-
-func resolveSpotifyLinks(track scrobbler.TrackInfo) (string, string) {
-	spotifyLinksOption, _ := pdk.GetConfig(spotifyLinksKey)
-	if spotifyLinksOption != "true" {
-		return "", ""
-	}
-	return resolveSpotifyURL(track), spotifySearchURL(track.Artist)
+	return defaultActivityName, statusDisplayDetails
 }
 
 // ============================================================================
@@ -325,8 +332,9 @@ func resolveSpotifyLinks(track scrobbler.TrackInfo) (string, string) {
 // repeated playback reports for the same track don't create duplicate shares.
 const navidromeShareCacheTTL int64 = 30 * 24 * 60 * 60
 
-// resolveNavidromeShareURL returns the URL for the small "Served by Navidrome"
-// button. When share links are disabled, it falls back to the Navidrome website.
+// resolveNavidromeShareURL returns the URL that every clickable part of the
+// Discord activity links to. When share links are disabled, or a share cannot
+// be created, it falls back to the Navidrome website.
 func resolveNavidromeShareURL(username, trackID string) string {
 	shareLinksOption, _ := pdk.GetConfig(navidromeShareLinksKey)
 	if shareLinksOption != "true" {

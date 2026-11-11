@@ -18,14 +18,11 @@ Based on the [Navicord](https://github.com/logixism/navicord) project.
 - Shows currently playing track with title, artist, and album art
 - Pause state with pause icon overlay and "paused for" elapsed timer
 - Playback rate-aware timestamps (correct elapsed/remaining for audiobooks at 2x, etc.)
-- Clickable track title and artist name link to Spotify (direct track link via [ListenBrainz](https://listenbrainz.org), falls back to Spotify search)
-- Clickable album art links to the Spotify track page
-- Optional clickable Navidrome share link for the current track
-- Customizable activity name: "Navidrome" is default, but can be configured to display track title, artist, or album
+- Every clickable part of the activity — track title, artist, album art, and the Navidrome badge — links to a Navidrome share for the current track (falls back to the Navidrome website when share links are disabled)
+- Customizable activity name: "Navidrome" is default, but can be configured to display track title, artist, album, or a custom template
 - Displays playback progress with start/end timestamps
 - Automatic presence clearing when playback stops
 - Multi-user support with individual Discord tokens
-- Optional album art from [Cover Art Archive](https://coverartarchive.org) for MusicBrainz-tagged music
 - Optional image hosting via [uguu.se](https://uguu.se) for non-public Navidrome instances
 
 <img alt="Discord Rich Presence showing currently playing track with album art, artist, and playback progress" src="https://raw.githubusercontent.com/navidrome/discord-rich-presence-plugin/master/.github/ss-richpresence.webp">
@@ -51,12 +48,10 @@ We don't provide instructions for obtaining the token as it may violate Discord'
 1. Open Navidrome and go to **Settings > Plugins > Discord Rich Presence**
 2. Fill in the configuration:
    - **Client ID**: Your Discord Application ID from Step 2
-    - **Activity Name Display**: Choose what to show as the activity name (Default, Track, Album, Artist)
+    - **Activity Name Display**: Choose what to show as the activity name (Default, Track, Album, Artist, or a Custom template)
       - "Default" is recommended to help spread awareness of your favorite music server 😉, but feel free to choose the option that best suits your preferences
-   - **Use artwork from Cover Art Archive**: Enable this if your music has MusicBrainz tags (see Album Art section below)
    - **Upload to uguu.se**: Enable this if your Navidrome isn't publicly accessible (see Album Art section below)
-   - **Enable Spotify link-through**: Enable this to make track title and album art clickable links to Spotify
-   - **Enable Navidrome share links**: Enable this to make the "Served by Navidrome" button open a public share for the current track
+   - **Enable Navidrome share links**: Enable this to make every clickable part of the activity open a public share for the current track
    - **Clear activity on pause**: Enable this to clear your activity when you pause
    - **Users**: Add your Navidrome username and Discord token from Step 3
 
@@ -89,18 +84,7 @@ For album artwork to display in Discord, Discord needs to be able to access the 
 2. **Restart Navidrome** (required for ND_BASEURL changes)
 3. In plugin settings: **Disable** "Upload to uguu.se"
 
-### Option 2: Cover Art Archive (for MusicBrainz-tagged music)
-**Use this if**: Your music is tagged with MusicBrainz IDs
-
-**Setup**:
-1. In plugin settings: **Enable** "Use artwork from Cover Art Archive"
-2. No other configuration needed
-
-**How it works**: The plugin checks the [Cover Art Archive](https://coverartarchive.org) for album artwork using the track's MusicBrainz Release ID. If the specific release has no art, it falls back to the Release Group (which finds art from any edition of the same album). The resolved image URL is passed directly to Discord — no upload needed. Results are cached for 24 hours.
-
-**Note**: This option takes priority over uguu.se and direct Navidrome URLs when enabled. It only works for tracks that have MusicBrainz IDs in their metadata — tracks without IDs will fall through to the next method.
-
-### Option 3: Private Instance with uguu.se Upload
+### Option 2: Private Instance with uguu.se Upload
 **Use this if**: Your Navidrome is only accessible locally (home network, behind VPN, etc.)
 
 **Setup**:
@@ -112,7 +96,6 @@ For album artwork to display in Discord, Discord needs to be able to access the 
 ### Troubleshooting Album Art
 - **No album art showing**: Check Navidrome logs for errors
 - **Using public instance**: Verify ND_BASEURL is correct and Navidrome was restarted
-- **Using Cover Art Archive**: Verify your music has MusicBrainz IDs (check file tags for `MUSICBRAINZ_ALBUMID`)
 - **Using uguu.se**: Check that the option is enabled and your server has internet access
 
 ## Configuration
@@ -132,9 +115,9 @@ Access the plugin configuration in Navidrome: **Settings > Plugins > Discord Ric
 - **Example**: `1234567890123456789`
 
 #### Activity Name Display
-- **What it is**: Choose what information to display as the activity name in Discord Rich Presence
+- **What it is**: Choose what information to display as the bold activity name in Discord Rich Presence
 - **Options**:
-  - **Default**: Shows "Navidrome" (static app name)
+  - **Default**: Shows "Navidrome" (static app name); the server member list then shows the track title
   - **Track**: Shows the currently playing track title
   - **Album**: Shows the currently playing track's album name
   - **Artist**: Shows the currently playing track's artist name
@@ -149,25 +132,15 @@ Access the plugin configuration in Navidrome: **Settings > Plugins > Discord Ric
   - `{artists}` — All track artists joined with ` • ` (e.g., `Borgore • Miley Cyrus`). Falls back to the value of `{artist}` when individual artist metadata is unavailable.
   - `{album}` — The album name
 
-#### Use artwork from Cover Art Archive
-- **When to enable**: Your music is tagged with MusicBrainz IDs and you want album art from the Cover Art Archive
-- **What it does**: Checks the [Cover Art Archive](https://coverartarchive.org) for artwork using MusicBrainz Release ID, with a fallback to Release Group ID. Takes priority over other artwork methods when enabled.
-- **When to disable**: Your music isn't tagged with MusicBrainz IDs
-
 #### Upload to uguu.se
 - **When to enable**: Your Navidrome instance is NOT publicly accessible from the internet
 - **What it does**: Automatically uploads album artwork to uguu.se (temporary hosting) so Discord can display it
 - **When to disable**: Your Navidrome is publicly accessible and you've set `ND_BASEURL`
 
-#### Enable Spotify Link-through
-- **Default**: Disabled
-- **What it does**: When enabled, clicking the track title or album art in Discord opens the corresponding Spotify page
-- **How it works**: Track URLs are resolved via [ListenBrainz Labs](https://labs.api.listenbrainz.org) for direct Spotify links, falling back to Spotify search when no match is found
-
 #### Enable Navidrome Share Links
 - **Default**: Disabled
-- **What it does**: When enabled, clicking the "Served by Navidrome" button in Discord opens a public Navidrome share for the currently playing track
-- **How it works**: Creates a share through Navidrome's Subsonic API and caches the returned URL per user and track for 30 days. The user must have permission to create shares, and sharing must be enabled in Navidrome.
+- **What it does**: When enabled, every clickable part of the Discord activity — the track title, artist name, album art, and the "Served by Navidrome" badge — opens a public Navidrome share for the currently playing track
+- **How it works**: Creates a share through Navidrome's Subsonic API and caches the returned URL per user and track for 30 days. The user must have permission to create shares, and sharing must be enabled in Navidrome. If share links are disabled (or a share cannot be created), all parts link to the Navidrome website instead.
 - **Note**: This creates a share entry for each track that gets played
 
 #### Clear activity on pause
@@ -195,9 +168,9 @@ The plugin implements three Navidrome capabilities:
 
 | Service         | Usage                                                                                                |
 |-----------------|------------------------------------------------------------------------------------------------------|
-| **HTTP**        | Discord API calls (gateway discovery, external assets registration), Cover Art Archive lookups, ListenBrainz Spotify resolution |
+| **HTTP**        | Discord API calls (gateway discovery, external assets registration) and uguu.se artwork uploads       |
 | **WebSocket**   | Persistent connection to Discord gateway                                                             |
-| **Cache**       | Sequence numbers, processed image URLs, resolved Spotify URLs                                        |
+| **Cache**       | Sequence numbers, processed image URLs, Navidrome share URLs                                          |
 | **Scheduler**   | Recurring heartbeats                                                                                 |
 | **Artwork**     | Track artwork public URL resolution                                                                  |
 | **SubsonicAPI** | Fetches track artwork data for image hosting upload and creates Navidrome share links                                |
@@ -226,35 +199,26 @@ Navidrome plugins are stateless - each call creates a fresh instance. This plugi
 
 Discord requires images to be registered via their external assets API. The plugin resolves artwork URLs using a priority chain:
 
-1. **Cover Art Archive** (if enabled): HEAD request to check for artwork by MusicBrainz Release ID, with fallback to Release Group ID. The resolved `archive.org` URL is used directly.
-2. **uguu.se** (if enabled): Fetches artwork from Navidrome and uploads to temporary hosting.
-3. **Direct URL**: Uses the Navidrome artwork URL directly (requires public instance).
+1. **uguu.se** (if enabled): Fetches artwork from Navidrome and uploads to temporary hosting.
+2. **Direct URL**: Uses the Navidrome artwork URL directly (requires public instance).
 
 The resolved URL is then registered with Discord's external assets API to get an `mp:` prefixed URL, which is cached (4 hours for track art, 48 hours for default image). Falls back to a default image if artwork is unavailable.
 
-### Spotify Linking
+### Share Links
 
-The plugin enriches the Discord presence with clickable Spotify links so others can easily find what you're listening to:
+Every clickable part of the Discord activity — the track title, artist name, album art, and the "Served by Navidrome" badge — links to a public Navidrome share for the current track:
 
-- **Track title** → links to the Spotify track (or a Spotify search as fallback)
-- **Artist name** → links to a Spotify search for the artist
-- **Album art** → links to the Spotify track page
-
-Track URLs are resolved via the [ListenBrainz Labs API](https://labs.api.listenbrainz.org):
-1. If the track has a MusicBrainz Recording ID (MBID), that is used for an exact lookup
-2. Otherwise, artist name, track title, and album are used for a metadata-based lookup
-3. If neither resolves, a Spotify search URL is used as a fallback
-
-Resolved URLs are cached (30 days for direct track links, 4 hours for search fallbacks).
+- Shares are created through Navidrome's Subsonic API (`createShare`) and cached per user and track for 30 days, so repeated plays of the same track don't create duplicate shares
+- The Navidrome user must have permission to create shares, and sharing must be enabled in Navidrome
+- When share links are disabled in the plugin settings (or a share cannot be created), all parts link to the Navidrome website instead
 
 ### Files
 
 | File                             | Description                                                                         |
 |----------------------------------|-------------------------------------------------------------------------------------|
-| [main.go](main.go)               | Plugin entry point, PlaybackReport state machine, scrobbler and scheduler implementations |
-| [spotify.go](spotify.go)         | Spotify URL resolution via ListenBrainz Labs API                                    |
+| [main.go](main.go)               | Plugin entry point, PlaybackReport state machine, activity building, share links, scrobbler and scheduler implementations |
 | [rpc.go](rpc.go)                 | Discord gateway communication, WebSocket handling, activity management              |
-| [coverart.go](coverart.go)       | Artwork URL handling, Cover Art Archive lookups, and optional uguu.se image hosting |
+| [artwork.go](artwork.go)         | Artwork URL handling and optional uguu.se image hosting                             |
 | [manifest.json](manifest.json)   | Plugin metadata and permission declarations                                         |
 | [Makefile](Makefile)             | Build automation                                                                    |
 

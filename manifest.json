@@ -10,12 +10,10 @@
       "reason": "To process scrobbles on behalf of users"
     },
     "http": {
-      "reason": "To communicate with Discord API, image uploads, and ListenBrainz for track resolution",
+      "reason": "To communicate with the Discord API and upload album art to uguu.se",
       "requiredHosts": [
         "discord.com",
-        "uguu.se",
-        "labs.api.listenbrainz.org",
-        "coverartarchive.org"
+        "uguu.se"
       ]
     },
     "websocket": {
@@ -52,7 +50,7 @@
         "activityname": {
           "type": "string",
           "title": "Activity Name Display",
-          "description": "Choose what to display as the activity name in Discord Rich Presence",
+          "description": "What to show as the bold activity name in Discord. With 'Default', the server member list shows the track title; with any other option it shows the activity name.",
           "enum": [
             "Default",
             "Track",
@@ -65,30 +63,18 @@
         "activitynametemplate": {
           "type": "string",
           "title": "Custom Activity Name Template",
-          "description": "Template for the activity name. Available placeholders: {track}, {artist}, {artists}, {album}",
+          "description": "Template used when Activity Name Display is 'Custom'. Available placeholders: {track}, {artist}, {artists} (all artists joined with •), {album}",
           "default": "{artist} - {track}"
-        },
-        "caaenabled": {
-          "type": "boolean",
-          "title": "Use artwork from Cover Art Archive (for MusicBrainz-tagged music)",
-          "description": "When enabled, attempts to fetch album artwork from the Cover Art Archive using MusicBrainz IDs. Takes priority over other artwork methods.",
-          "default": false
         },
         "uguuenabled": {
           "type": "boolean",
           "title": "Upload artwork to uguu.se (enable if Navidrome is not publicly accessible)",
           "default": false
         },
-        "spotifylinks": {
-          "type": "boolean",
-          "title": "Enable Spotify link-through",
-          "description": "When enabled, clicking the track title or album art in Discord opens the corresponding Spotify page",
-          "default": false
-        },
         "navidromesharelinks": {
           "type": "boolean",
           "title": "Enable Navidrome share links",
-          "description": "When enabled, clicking the 'Served by Navidrome' button in Discord opens a public Navidrome share for the current track. This creates a share per track.",
+          "description": "When enabled, every clickable part of the Discord activity (track title, artist, album art, and the Navidrome badge) opens a public Navidrome share for the current track. This creates a share per track.",
           "default": false
         },
         "clearonpause": {
@@ -180,15 +166,7 @@
         },
         {
           "type": "Control",
-          "scope": "#/properties/caaenabled"
-        },
-        {
-          "type": "Control",
           "scope": "#/properties/uguuenabled"
-        },
-        {
-          "type": "Control",
-          "scope": "#/properties/spotifylinks"
         },
         {
           "type": "Control",

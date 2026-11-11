@@ -151,9 +151,7 @@ var _ = Describe("discordPlugin", func() {
 			pdk.PDKMock.On("GetConfig", clientIDKey).Return("test-client-id", true)
 			pdk.PDKMock.On("GetConfig", usersKey).Return(`[{"username":"testuser","token":"test-token"}]`, true)
 			pdk.PDKMock.On("GetConfig", uguuEnabledKey).Return("", false)
-			pdk.PDKMock.On("GetConfig", caaEnabledKey).Return("", false)
 			pdk.PDKMock.On("GetConfig", activityNameKey).Return("", false)
-			pdk.PDKMock.On("GetConfig", spotifyLinksKey).Return("", false)
 			pdk.PDKMock.On("GetConfig", navidromeShareLinksKey).Return(shareLinks, true)
 			pdk.PDKMock.On("GetConfig", clearOnPauseKey).Return("", false)
 		}
@@ -213,12 +211,33 @@ var _ = Describe("discordPlugin", func() {
 
 				Expect(sentPayload).To(ContainSubstring(`"small_image"`))
 				Expect(sentPayload).To(ContainSubstring(`Served by Navidrome`))
-				Expect(sentPayload).To(ContainSubstring(`"small_url":"https://example.com/share/share1"`))
 				Expect(sentPayload).To(ContainSubstring(`"start":`))
 				Expect(sentPayload).To(ContainSubstring(`"end":`))
 			})
 
-			It("links the small overlay to the Navidrome website when share links are disabled", func() {
+			It("links every clickable part of the activity to the Navidrome share link", func() {
+				setupConfigMocks()
+				setupConnectMocks()
+				setupImageMocks()
+
+				var sentPayload string
+				host.WebSocketMock.On("SendText", "testuser", mock.Anything).Run(func(args mock.Arguments) {
+					sentPayload = args.Get(1).(string)
+				}).Return(nil)
+
+				err := plugin.PlaybackReport(baseRequest("playing"))
+				Expect(err).ToNot(HaveOccurred())
+
+				shareURL := `"https://example.com/share/share1"`
+				Expect(sentPayload).To(ContainSubstring(`"details_url":` + shareURL))
+				Expect(sentPayload).To(ContainSubstring(`"state_url":` + shareURL))
+				Expect(sentPayload).To(ContainSubstring(`"large_url":` + shareURL))
+				Expect(sentPayload).To(ContainSubstring(`"small_url":` + shareURL))
+				// Exactly four URL fields, all pointing at the share
+				Expect(strings.Count(sentPayload, shareURL)).To(Equal(4))
+			})
+
+			It("links every clickable part to the Navidrome website when share links are disabled", func() {
 				setupConfigMocks("")
 				setupConnectMocks()
 				setupImageMocks()
@@ -231,7 +250,11 @@ var _ = Describe("discordPlugin", func() {
 				err := plugin.PlaybackReport(baseRequest("playing"))
 				Expect(err).ToNot(HaveOccurred())
 
-				Expect(sentPayload).To(ContainSubstring(fmt.Sprintf(`"small_url":"%s"`, navidromeWebsiteURL)))
+				websiteURL := fmt.Sprintf(`"%s"`, navidromeWebsiteURL)
+				Expect(sentPayload).To(ContainSubstring(`"details_url":` + websiteURL))
+				Expect(sentPayload).To(ContainSubstring(`"state_url":` + websiteURL))
+				Expect(sentPayload).To(ContainSubstring(`"large_url":` + websiteURL))
+				Expect(sentPayload).To(ContainSubstring(`"small_url":` + websiteURL))
 			})
 
 			It("adjusts end time for non-1.0 playback rate", func() {
@@ -275,6 +298,7 @@ var _ = Describe("discordPlugin", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				Expect(sentPayload).To(ContainSubstring(`"small_text":"Paused"`))
+				Expect(sentPayload).To(ContainSubstring(`"small_url":"https://example.com/share/share1"`))
 				Expect(sentPayload).ToNot(ContainSubstring(`"end":`))
 				// Paused start = Timestamp * 1000 = 1714600000000
 				Expect(sentPayload).To(ContainSubstring(`"start":1714600000000`))
@@ -331,9 +355,7 @@ var _ = Describe("discordPlugin", func() {
 				pdk.PDKMock.On("GetConfig", clientIDKey).Return("test-client-id", true)
 				pdk.PDKMock.On("GetConfig", usersKey).Return(`[{"username":"testuser","token":"test-token"}]`, true)
 				pdk.PDKMock.On("GetConfig", uguuEnabledKey).Return("", false)
-				pdk.PDKMock.On("GetConfig", caaEnabledKey).Return("", false)
 				pdk.PDKMock.On("GetConfig", activityNameKey).Return(configValue, configExists)
-				pdk.PDKMock.On("GetConfig", spotifyLinksKey).Return("", false)
 				pdk.PDKMock.On("GetConfig", navidromeShareLinksKey).Return("true", true)
 				pdk.PDKMock.On("GetConfig", clearOnPauseKey).Return("", false)
 
@@ -362,10 +384,8 @@ var _ = Describe("discordPlugin", func() {
 				pdk.PDKMock.On("GetConfig", clientIDKey).Return("test-client-id", true)
 				pdk.PDKMock.On("GetConfig", usersKey).Return(`[{"username":"testuser","token":"test-token"}]`, true)
 				pdk.PDKMock.On("GetConfig", uguuEnabledKey).Return("", false)
-				pdk.PDKMock.On("GetConfig", caaEnabledKey).Return("", false)
 				pdk.PDKMock.On("GetConfig", activityNameKey).Return("Custom", true)
 				pdk.PDKMock.On("GetConfig", activityNameTemplateKey).Return(template, templateExists)
-				pdk.PDKMock.On("GetConfig", spotifyLinksKey).Return("", false)
 				pdk.PDKMock.On("GetConfig", navidromeShareLinksKey).Return("true", true)
 				pdk.PDKMock.On("GetConfig", clearOnPauseKey).Return("", false)
 
